@@ -119,12 +119,69 @@ RSpec.describe Mimic::Engine::Llama do
       Dir.mktmpdir { |dir| @dir = Pathname.new(dir) and example.run }
     end
 
-    it "returns an ok Result without launching when already running" do
+    it "returns an ok Result without launching when already running with the model loaded" do
       start_env(running: true)
+      allow(Mimic::Util::Probes).to receive(:http_json)
+        .and_return({ "data" => [{ "id" => "foo", "status" => { "value" => "loaded" } }] })
 
       result = described_class.new(settings).start
       expect(result.ok?).to be true
       expect(result.message).to eq("llama-server already running")
+    end
+
+    describe "when the router is up but the model is not loaded" do
+      def start_on_router(loaded_after_request:, log_after_request: "")
+        start_env(running: true)
+        log_path = @dir / "server.log"
+        log_path.write("an earlier launch\n")
+        process = Mimic::Engine::ServerProcess.new(pid_file: @dir / "server.pid", log_file: log_path,
+                                                   proc_scan_fallback: true)
+        (@dir / "server.pid").write("4242\n")
+        allow(Mimic::Engine::ServerProcess).to receive(:chat).and_return(process)
+        allow(process).to receive(:cleanup_failed)
+        allow(Mimic::Engine::Launcher).to receive(:new)
+        allow(Mimic::Util::Probes).to receive(:pid_alive?).with(4242).and_return(true)
+        allow(Mimic::Util::Probes).to receive(:descendants).and_return([])
+        allow_any_instance_of(Mimic::Model).to receive(:footprint).and_return(
+          instance_double(Mimic::Model::Footprint, measured_overhead_mib: nil),
+        )
+
+        state = "unloaded"
+        allow(Mimic::Util::Probes).to receive(:http_json) do
+          { "data" => [{ "id" => "foo", "status" => { "value" => state } }] }
+        end
+        allow(Mimic::Util::Probes).to receive(:post) do
+          log_path.write(log_after_request, mode: "a")
+          state = "loaded" if loaded_after_request
+          instance_double(Net::HTTPOK, code: "200")
+        end
+        allow(Mimic::Util::Probes).to receive(:wait_until) do |abort: nil, **, &loaded|
+          loaded.call || (abort&.call && false)
+        end
+
+        [described_class.new(settings).start(remember: false), process]
+      end
+
+      it "asks the router to load the model and waits for it" do
+        result, = start_on_router(loaded_after_request: true)
+
+        expect(result.ok?).to be true
+        expect(result.message).to eq("model loaded into the running llama-server (pid 4242)")
+        expect(Mimic::Util::Probes).to have_received(:post)
+          .with("http://127.0.0.1:8080/models/load", { model: "foo" })
+        expect(Mimic::Engine::Launcher).not_to have_received(:new)
+      end
+
+      it "reports the instance failure from this load's log and leaves the router running" do
+        result, process = start_on_router(
+          loaded_after_request: false,
+          log_after_request: "cudaMalloc failed: out of memory\nrun: instance name=foo exited with status 1\n",
+        )
+
+        expect(result.ok?).to be false
+        expect(result.message).to include("foo ran out of VRAM")
+        expect(process).not_to have_received(:cleanup_failed)
+      end
     end
 
     it "returns an error Result when the binary cannot be found" do

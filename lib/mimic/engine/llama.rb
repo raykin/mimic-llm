@@ -16,11 +16,19 @@ module Mimic
       # /v1/models -- config.yaml can be stale (e.g. `llm parallel` overrides
       # ctx/slots without persisting them).
       def live_args
-        data = Util::Probes.http_json(models_url)
-        return nil if data.nil?
+        status = model_status
+        status["args"] if status&.dig("value") == "loaded"
+      end
 
-        entry = (data["data"] || []).find { |e| e["id"] == model_alias && e.dig("status", "value") == "loaded" }
-        entry&.dig("status", "args")
+      def model_problem
+        status = model_status || {}
+        case status["value"]
+        when "loaded" then nil
+        when "loading" then "model loading"
+        when "unloaded", nil
+          status["failed"] ? "model failed (exit #{status['exit_code'] || '?'})" : "model not loaded"
+        else "model #{status['value']}"
+        end
       end
 
       def render_preset
@@ -35,7 +43,11 @@ module Mimic
       end
 
       def start(remember: true)
-        return Result.ok("llama-server already running") if running?
+        if running?
+          return Result.ok("llama-server already running") if model_loaded?
+
+          return load_into_running_router(remember: remember)
+        end
 
         binary = find_binary
         return Result.error("llama-server binary not found -- run `mimic setup`") if binary.nil?
@@ -53,30 +65,49 @@ module Mimic
           return Result.error("llama-server failed to start -- see #{process.log_file}\n#{process.last_lines(process.log_tail(log_offset))}")
         end
 
-        failure = []
-        instance_failed = lambda do
-          reason = instance_failure(log_offset)
-          failure << reason if reason
-          !reason.nil?
-        end
-
-        if Util::Probes.wait_until(attempts: 120, alive: -> { Util::Probes.child_alive?(pid) },
-                             label: "loading model", abort: instance_failed) { model_loaded? }
-          @settings.remember_ctx if remember
-          @settings.remember_sampling if remember
-          record_compute(pid)
-          report_template_failures
+        failure = await_model_load(log_offset, alive: -> { Util::Probes.child_alive?(pid) })
+        if failure.nil?
+          finish_load(pid, remember: remember)
           return Result.ok("llama-server ready, model loaded (pid #{pid})")
         end
 
         process.cleanup_failed(pid)
-        tail = process.last_lines(process.log_tail(log_offset))
-        return Result.error("#{failure.first} -- see #{process.log_file}\n#{tail}") unless failure.empty?
-
-        Result.error("model failed to load -- see #{process.log_file}\n#{tail}")
+        load_error(failure, log_offset)
       end
 
       private
+
+      def load_into_running_router(remember:)
+        pid = process.pid&.to_i
+        log_offset = process.log_size
+        Util::Probes.post("#{@settings.llama.base_url}/models/load", { model: model_alias })
+
+        failure = await_model_load(log_offset, alive: -> { pid.nil? || Util::Probes.pid_alive?(pid) })
+        return load_error(failure, log_offset) if failure
+
+        finish_load(pid, remember: remember) if pid
+        Result.ok("model loaded into the running llama-server (pid #{pid || '?'})")
+      end
+
+      def await_model_load(log_offset, alive:)
+        failure = nil
+        instance_failed = -> { !(failure = instance_failure(log_offset)).nil? }
+        loaded = Util::Probes.wait_until(attempts: 120, alive: alive, label: "loading model",
+                                         abort: instance_failed) { model_loaded? }
+        loaded ? nil : (failure || "model failed to load")
+      end
+
+      def finish_load(pid, remember:)
+        @settings.remember_ctx if remember
+        @settings.remember_sampling if remember
+        record_compute(pid)
+        report_template_failures
+      end
+
+      def load_error(reason, log_offset)
+        tail = process.last_lines(process.log_tail(log_offset))
+        Result.error("#{reason} -- see #{process.log_file}\n#{tail}")
+      end
 
       def binary_options
         binary = find_binary
@@ -97,9 +128,11 @@ module Mimic
          "--port", @settings.llama.port.to_s, "--reuse-port", "--metrics"]
       end
 
-      def model_loaded?
-        data = Util::Probes.http_json("#{@settings.llama.base_url}/v1/models") || {}
-        (data["data"] || []).any? { |entry| entry["id"] == model_alias && entry.dig("status", "value") == "loaded" }
+      def model_loaded? = model_status&.dig("value") == "loaded"
+
+      def model_status
+        data = Util::Probes.http_json(models_url) || {}
+        (data["data"] || []).find { |entry| entry["id"] == model_alias }&.dig("status")
       end
 
       # Why the router's model instance died, reading only this launch's log.

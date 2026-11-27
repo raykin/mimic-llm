@@ -138,7 +138,10 @@ module Mimic
       def print_running
         pid = Engine::ServerProcess.chat.pid || "?"
         field("Engine", @config.llama.engine)
-        field("Status", "running at #{@config.llama.base_url} (pid #{pid})")
+        problem = @engine.model_problem
+        return field("Status", "running at #{@config.llama.base_url} (pid #{pid})") unless problem
+
+        field("Status", Ui.red("router up at #{@config.llama.base_url} (pid #{pid}) -- #{problem}"))
       end
 
       def print_stopped

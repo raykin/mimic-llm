@@ -26,6 +26,58 @@ RSpec.describe Mimic::EngineCli::Status do
 
   before { allow(Mimic::Util::Probes).to receive(:http_ok).and_return(true) }
 
+  describe "status line on the llama.cpp router" do
+    def router_with(model_status)
+      Dir.mktmpdir do |dir|
+        pid_file = Pathname.new(dir) / "server.pid"
+        pid_file.write("4242\n")
+        allow(Mimic::Engine::ServerProcess).to receive(:chat).and_return(
+          Mimic::Engine::ServerProcess.new(pid_file: pid_file, log_file: Pathname.new(dir) / "server.log",
+                                           proc_scan_fallback: false),
+        )
+        allow(Mimic::Util::Probes).to receive(:http_json)
+          .and_return({ "data" => [{ "id" => "model", "status" => model_status }] })
+        cfg = { "model" => { "path" => "/m/model-Q4_K_M.gguf", "context_length" => 4096 },
+                "llama" => { "engine" => "llama.cpp", "cache_type" => "q8_0", "port" => 8080, "n_slots" => 1 } }
+        capture { status(cfg).print }.lines.grep(/Status:/).first
+      end
+    end
+
+    it "says running when the model is loaded" do
+      line = router_with({ "value" => "loaded", "args" => [] })
+
+      expect(line).to include("running at http://127.0.0.1:8080 (pid 4242)")
+      expect(line).not_to include("model")
+    end
+
+    it "names the exit code when the model instance failed" do
+      line = router_with({ "value" => "unloaded", "failed" => true, "exit_code" => 1 })
+
+      expect(line).to include("router up at http://127.0.0.1:8080 (pid 4242)", "model failed (exit 1)")
+      expect(line).not_to include("running at")
+    end
+
+    it "says the model is not loaded when the router unloaded it cleanly" do
+      line = router_with({ "value" => "unloaded" })
+
+      expect(line).to include("router up at", "model not loaded")
+    end
+
+    it "says the model is loading while the router loads it" do
+      line = router_with({ "value" => "loading" })
+
+      expect(line).to include("router up at", "model loading")
+    end
+
+    it "says the model is not loaded when the router does not list it" do
+      allow(Mimic::Util::Probes).to receive(:http_json).and_return({ "data" => [] })
+      cfg = { "model" => { "path" => "/m/model-Q4_K_M.gguf", "context_length" => 4096 },
+              "llama" => { "engine" => "llama.cpp", "cache_type" => "q8_0", "port" => 8080, "n_slots" => 1 } }
+
+      expect(capture { status(cfg).print }).to match(/Status:.*model not loaded/)
+    end
+  end
+
   describe "#print" do
     it "reports the offloaded MoE layers the running ik server was launched with" do
       with_launch_record("llama-server -c 120000 -ctk q8_0 -np 1 --n-cpu-moe 16") do

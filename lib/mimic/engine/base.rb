@@ -35,6 +35,7 @@ module Mimic
         @find_binary ||= first_existing(@settings.llama.binary, EngineCli::Registry.binaries(@settings.llama.engine))
       end
 
+      def model_problem = nil
       def live_args = raise(NotImplementedError)
       def render_preset = raise(NotImplementedError)
       def start(**) = raise(NotImplementedError)
