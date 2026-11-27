@@ -72,7 +72,7 @@ define.
 These are hardcoded. Nothing probes for them, and nothing errors when they are
 absent — the feature that depends on one silently finds nothing.
 
-**Models.** The default search paths are `~/hf-models` and
+**Models.** The default search paths are `~/hf-models`, `~/.llm/models` and
 `~/.lmstudio/models`. Add your own with `llm path add DIR`; the list lives in
 `~/.llm/config.yaml` and the defaults are only the starting point.
 `Model::Upstream` also treats `~/.lmstudio/models` as the layout that names a

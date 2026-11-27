@@ -10,7 +10,9 @@ module Mimic
     # `flags` are the non-default configure options each engine's existing
     # build was made with, recovered from its CMake cache. They live here
     # because that cache was their only record, and it does not survive the
-    # checkout being moved.
+    # checkout being moved. `-DLLAMA_BUILD_UI=OFF` is the upstream default,
+    # listed because a stale cache had it on: every build then ran npm and
+    # left ~700 MB of node_modules, where off fetches the prebuilt UI.
     #
     # `binaries` is an ordered resolution list. :build is the engine's own
     # checkout, :local is ~/.local/bin, :path is whatever `llama-server`
@@ -23,7 +25,7 @@ module Mimic
         "llama.cpp" => {
           url: "https://github.com/ggml-org/llama.cpp.git",
           branch: "master",
-          flags: [],
+          flags: ["-DLLAMA_BUILD_UI=OFF"],
           binaries: %i[path build local],
         },
         "ik_llama.cpp" => {
@@ -35,7 +37,7 @@ module Mimic
         "prism-v7-llama.cpp" => {
           url: "https://github.com/PrismML-Eng/llama.cpp.git",
           branch: "prism",
-          flags: [],
+          flags: ["-DLLAMA_BUILD_UI=OFF"],
           binaries: %i[build],
         },
       }.freeze

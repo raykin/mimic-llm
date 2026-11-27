@@ -36,7 +36,7 @@ module Mimic
     # command almost always wants -- so it does not follow the help order.
     MENU_ORDER = %w[hermes-lcc claude codex muse verify install-hermes].freeze
 
-    HELP_FLAGS = %w[-h --help].freeze
+    HELP_ARGS = %w[-h --help help].freeze
 
     def initialize(argv)
       @argv = argv
@@ -45,7 +45,7 @@ module Mimic
     def run
       require_linux!
       return menu unless command
-      return print_help if HELP_FLAGS.include?(command)
+      return print_help if HELP_ARGS.include?(command)
 
       entry = commands.find { |c| c.name == command }
       return unknown_command unless entry
@@ -142,7 +142,7 @@ module Mimic
       puts <<~HELP
         usage: mimic [command] [args...]
 
-        Local Hermes + Claude Code stack
+        Local Hermes, Claude Code and Codex stack
 
         commands:
         #{command_lines}

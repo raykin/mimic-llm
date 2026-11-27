@@ -34,13 +34,22 @@ RSpec.describe Mimic::EngineCli::Source do
       expect(command).not_to include("rm -rf build")
     end
 
-    it "reuses the existing cache without repeating flags when it matches the checkout" do
+    it "reuses a matching cache and re-passes only the engine's own flags" do
       write_cache(home: @repo, cachefile: @repo / "build")
 
       command = described_class.build_command("ik_llama.cpp")
 
-      expect(command).to include("cmake -B build && ")
+      expect(command).to include("cmake -B build -DLLAMA_CURL=OFF -DGGML_SCHED_MAX_COPIES=1 && ")
       expect(command).not_to include("rm -rf build", "-DGGML_CUDA=on")
+    end
+
+    it "turns the web UI build off on a reused cache, so an old LLAMA_BUILD_UI=ON is replaced" do
+      llama = @repo.dirname / "llama.cpp"
+      allow(Mimic::EngineCli::Registry).to receive(:repo).with("llama.cpp").and_return(llama)
+      @repo = llama
+      write_cache(home: llama, cachefile: llama / "build")
+
+      expect(described_class.build_command("llama.cpp")).to include("cmake -B build -DLLAMA_BUILD_UI=OFF && ")
     end
 
     it "discards a cache generated under a different path and re-passes the flags" do

@@ -68,7 +68,7 @@ module Mimic
         private
 
         def configure_step(repo, engine_flags)
-          return "cmake -B build" if cache_usable?(repo)
+          return ["cmake -B build", *engine_flags].join(" ") if cache_usable?(repo)
 
           flags = (BASE_BUILD_FLAGS + Util::Host.gpu_build_flags + engine_flags).join(" ")
           reset = (repo / "build").exist? ? "rm -rf build && \\\n  " : ""

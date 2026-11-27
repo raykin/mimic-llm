@@ -8,7 +8,8 @@ Gem::Specification.new do |spec|
   spec.description   = "Two CLIs over a local llama.cpp stack. `llm` sets up and runs the " \
                        "inference server: it picks a GGUF, sizes the context against the card's " \
                        "real VRAM -- sliding-window, recurrent and MTP draft caches included -- " \
-                       "builds llama.cpp or ik_llama.cpp when no server is on PATH, and pushes " \
+                       "builds llama.cpp, ik_llama.cpp or PrismML's llama.cpp fork when no " \
+                       "binary exists, and pushes " \
                        "the active model into whatever agent configs already exist. `mimic` " \
                        "launches Claude Code or Codex against that server through their own " \
                        "documented provider settings, each in an isolated config dir, so a " \
@@ -20,7 +21,6 @@ Gem::Specification.new do |spec|
     "source_code_uri" => "https://github.com/raykin/mimic-llm",
     "bug_tracker_uri" => "https://github.com/raykin/mimic-llm/issues",
     "changelog_uri" => "https://github.com/raykin/mimic-llm/commits/main",
-    "rubygems_mfa_required" => "true",
   }
   spec.required_ruby_version = ">= 3.2"
   # lib/**/* rather than lib/**/*.rb: agent/codex_fallback_prompt.md is read

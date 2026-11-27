@@ -16,7 +16,7 @@ RSpec.describe Mimic::Cli do
   HELP = <<~HELP.freeze
     usage: mimic [command] [args...]
 
-    Local Hermes + Claude Code stack
+    Local Hermes, Claude Code and Codex stack
 
     commands:
       verify         check installs, running services and recent errors
@@ -66,9 +66,10 @@ RSpec.describe Mimic::Cli do
   end
 
   describe "help" do
-    it "prints the command list verbatim for -h and --help" do
+    it "prints the command list verbatim for -h, --help and help" do
       expect { run(["-h"]) }.to output(HELP).to_stdout
       expect { run(["--help"]) }.to output(HELP).to_stdout
+      expect { run(["help"]) }.to output(HELP).to_stdout
     end
 
     it "prints the same help after the error line for an unknown command" do
